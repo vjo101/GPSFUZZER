@@ -2,56 +2,54 @@
 
 ## Context
 
-Campaign summaries already reference per-attempt `experiment.json` records. Feedback-guided records add a ranking category and route score, while random-mutation records rely on the experiment outcome and termination reason. The outcome's `safety_events` and `first_deviation` can show multiple events for one run, so the reporting classification must use terminal evidence instead of the feedback ranking alone. Generated missions are stored as QGC WPL files alongside each campaign.
+Campaign summaries reference per-attempt `experiment.json` records. Feedback-guided campaigns identify their mode in `campaign.json` and attach `sweep_index`/`sweep_number`, effective drift settings, and route-deviation rank to each run. Run folders may contain one or more campaigns, and reports must remain useful when some records are absent or malformed.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Read both existing campaign formats without rewriting saved data.
-- Produce comparable, separate summaries and explain high-deviation attempts with their exact attack and route parameters.
-- Tolerate interrupted campaigns and report incomplete or unreadable records clearly.
+- Provide a standalone script for reporting on one run folder or comparing two folders.
+- Write a durable, user-selected report file.
+- Select and summarize the strongest route-deviation runs that did not trigger an EKF failsafe.
+- Preserve outcome counts and useful attack and mission details from the existing report plan.
 
 **Non-Goals:**
-- Reclassify or modify stored campaign results.
 - Recompute vehicle behavior from raw telemetry or DataFlash logs.
-- Compare statistical significance between campaign types.
+- Change saved campaign data or compare statistical significance.
+- Modify ArduPilot or add runtime dependencies.
 
 ## Decisions
 
-### Use a package CLI over a standalone script
+### Use a standalone script under `scripts/`
 
-Implement the command as `gpsfuzzer.reporting` and invoke it with `python -m gpsfuzzer.reporting`. This keeps parsing and geometry code inside the existing package and avoids adding dependencies or a second packaging setup. Use `--results results`, `--top N` (default 10), and optional `--min-deviation-m M` flags.
+Implement `scripts/summarize_fuzz_results.py` with positional run-folder arguments (one or two), a required `--output` path, and a positive `--top N` option. One folder produces a standalone report; two folders produce separate summaries and a comparison. A standalone script makes the requested location clear and can be run from the repository root without adding a package entry point.
 
-Alternative considered: a one-off script under a new `scripts/` directory. A package module better reuses project mission parsing and is straightforward to run from the repository root.
+Alternative considered: `python -m gpsfuzzer.reporting`. The user requested a separate scripts folder, so the package CLI is not used.
 
-### Treat the campaign summary as the index and experiment records as detail
+### Follow campaign references within each input folder
 
-Discover campaign directories in `results/feedback-guided` and `results/random-mutation-runs`, read each `campaign.json`, and resolve each run's `record` relative to that campaign. Use the campaign row as a fallback for fields it already contains if a detailed record is missing; warn about missing detail and mark unavailable values as such. Keep per-campaign status, completed attempts, completed sweeps where present, and malformed-record warnings visible.
+Discover campaigns and their run records within each supplied folder, treating each `campaign.json` as the source of campaign mode and attempt list. Resolve record paths relative to the campaign directory. Do not recursively count unreferenced experiment records. Retain campaign-level summary fields when a detailed record is unavailable and record warnings in the output.
 
-Alternative considered: recursively scanning every experiment file. Following campaign references avoids counting orphan records or double-counting attempts.
+### Classify outcomes independently from best-run selection
 
-### Assign one category from the terminal outcome
+Keep mutually exclusive outcome counts based on terminal outcome evidence, with terminal crash, EKF failure, and timeout taking precedence over route deviation. Best-run selection has a separate eligibility rule: exclude any run with EKF failsafe evidence in its terminal reason or safety-event evidence, then rank the remainder by finite maximum route deviation in descending order. Preserve stable campaign order for ties.
 
-Classify from `termination_reason`, mission outcome, and safety events, not `rank.category`, because route deviation outranks later events in feedback search ranking. When a run has a terminal crash, EKF failure, or timeout, count it only in that terminal category. Otherwise count route deviation when deviation evidence exists, success when recorded, and any remaining run as unclassified. Preserve the terminal reason in the per-run listing.
+### Aggregate speed using mode-specific candidate sets
 
-This implements the agreed behavior for deviation followed by EKF failure: that attempt contributes to the EKF count only. The route-deviation rankings remain independent of the mutually exclusive category counts and may include any run with a valid deviation score.
+Read feedback-guided mode from the campaign's `mode` in `campaign.json`. For each feedback-guided mission sweep, select the eligible run with the greatest maximum route deviation. Calculate that campaign's minimum, maximum, and arithmetic mean speed across all sweep winners; build its top-N list by sorting those same winners by deviation. For random-mutation campaigns, calculate speed statistics from the top N eligible runs and list those runs. Extract speed from the effective drift fields, preferring the canonical run record and using campaign-row values when needed. Mark statistics unavailable when no selected finite speed exists.
 
-### Rank and threshold on maximum route distance; show IAE alongside
+Alternative considered: select feedback results directly from all attempts. The campaign searches multiple speeds across eight bearing targets on the same generated mission, so one best result per sweep makes each mission iteration contribute one speed observation.
 
-Use the maximum horizontal deviation from the active route in metres for top-N ordering and threshold matching. Read the canonical route score first, then fall back to the experiment outcome's available maximum deviation fields and finally to campaign summary fields. Include route IAE and duration-normalized IAE when available so users can distinguish a brief excursion from sustained deviation.
+### Write a text report to the requested path
 
-Alternative considered: rank by IAE. Maximum distance directly matches the requested threshold in metres; IAE remains a useful supplementary measure of duration and severity.
+Render folder summaries, comparisons, outcome counts, speed statistics, best-result details, and input warnings into a text report at `--output`. Keep detailed lists bounded by `--top N`; report folders and campaigns separately instead of merging their counts. If a write fails, return a clear error and do not claim the report was generated.
 
-### Derive mission legs from the saved WPL artifact
+### Retain useful route and attack context
 
-Resolve the mission path recorded by the campaign or experiment, parse coordinate-bearing navigation items in sequence, and compute each incoming leg's great-circle distance and initial bearing from the previous navigation coordinate (starting at home when available). A zero-distance leg has distance zero and no meaningful bearing, shown as `N/A`. If the WPL file is missing or invalid, retain the run and identify its geometry as unavailable.
-
-### Count exact recorded attack configurations
-
-Group runs separately by fuzzing type using the recorded effective drift mode, speed, bearing, and start delay. Preserve the numeric values as recorded rather than rounding before grouping; this avoids merging distinct tested inputs. Report unique signature count and repeated signatures with occurrence counts. Mission route differences remain visible in individual run listings and are not part of the attack signature.
+For listed runs, include maximum route deviation, route IAE when available, effective speed, bearing, start delay, and mission-leg geometry when the saved QGC WPL file can be read. Preserve existing exact attack-configuration repeat summaries where their input fields are available.
 
 ## Risks / Trade-offs
 
-- [Older or partial result folders may not contain every field] → Use field fallbacks, keep runs in aggregate counts when campaign evidence is sufficient, and report missing details instead of aborting.
-- [Text output can become long when many runs exceed a threshold] → Keep the threshold list separate from top-N and allow the user to choose a threshold and top-N size.
-- [Distinct float values may make exact attack repeats uncommon in random campaigns] → Report the exact-signature definition so the count is interpretable and reproducible.
+- [Older records may encode EKF evidence or maximum deviation differently] → Support known field fallbacks, identify missing data, and do not silently treat unavailable deviation as zero.
+- [A campaign may not have usable mode or sweep metadata] → Report it as unknown, keep it in basic outcome summaries, and do not apply feedback sweep selection without evidence.
+- [Feedback speed statistics use all sweep winners while the detailed list is limited by N] → Label the candidate population clearly in the report so the two outputs are interpretable.
+- [A text report may be overwritten at a user-selected path] → Require an explicit `--output` argument and include the completed output path in the command result.

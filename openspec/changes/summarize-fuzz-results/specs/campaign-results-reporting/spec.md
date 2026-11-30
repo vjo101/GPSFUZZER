@@ -2,99 +2,117 @@
 
 ## Purpose
 
-Campaign results reporting lets researchers summarize and compare random-mutation and feedback-guided GPS fuzzing campaigns from saved results. It also makes high-deviation runs and their GPS attack settings and mission geometry easy to inspect.
+Campaign results reporting summarizes saved GPS fuzzing runs and compares selected result folders. It identifies eligible high-deviation runs and reports the effective speeds associated with those results.
 
 ## ADDED Requirements
 
-### Requirement: Summarize both campaign types
-The reporting tool SHALL scan feedback-guided and random-mutation campaign directories under a selected results root and report their metrics separately.
+### Requirement: Select one or two run folders
+The reporting command SHALL accept one run folder for a standalone summary or two run folders for a side-by-side comparison, and SHALL require an output file path.
 
-#### Scenario: Report the default results layout
-- **WHEN** the user runs the report with the default results root
-- **THEN** the report reads campaigns from `feedback-guided` and `random-mutation-runs` and presents separate summaries
+#### Scenario: Summarize one folder
+- **WHEN** the user supplies one run folder and an output path
+- **THEN** the report summarizes that folder without presenting a comparison
 
-#### Scenario: Read interrupted campaigns
-- **WHEN** a campaign was interrupted after recording completed attempts
-- **THEN** the report includes its recorded attempts and identifies the campaign as interrupted
+#### Scenario: Compare two folders
+- **WHEN** the user supplies two run folders and an output path
+- **THEN** the report summarizes each folder separately and presents their results as a comparison
 
-#### Scenario: Handle missing or malformed run records
-- **WHEN** a campaign references a missing or unreadable experiment record
-- **THEN** the report continues with other records and reports the skipped record and reason
+#### Scenario: Invalid folder count or output path
+- **WHEN** the user supplies no folders, more than two folders, or no output path
+- **THEN** the command reports the invalid arguments and does not produce a partial report
 
-### Requirement: Assign one outcome category to each attempt
-The report SHALL assign each readable run to one mutually exclusive category using its recorded terminal outcome and mission evidence, and SHALL keep terminal crash, EKF failure, and timeout outcomes ahead of route deviation.
+### Requirement: Write report to a file
+The reporting command SHALL write its complete report to the requested output file and SHALL identify unreadable inputs without aborting processing of other runs.
 
-#### Scenario: Route deviation followed by EKF failure
-- **WHEN** a run has route-deviation evidence and later terminates with an EKF failure
-- **THEN** the run increments only the EKF failure count
+#### Scenario: Output report successfully
+- **WHEN** the requested output location is writable
+- **THEN** the command writes the report there and reports the output path
 
-#### Scenario: Route deviation without a later terminal safety failure
-- **WHEN** a run has route-deviation evidence and does not terminate with a crash, EKF failure, or timeout
-- **THEN** the run increments only the route-deviation count
+#### Scenario: A run record is missing or malformed
+- **WHEN** a campaign references an unreadable experiment record
+- **THEN** the report continues with other records and records the skipped path and reason in the report
 
-#### Scenario: Other terminal outcome
-- **WHEN** a run terminates as a crash, timeout, success, or another unclassified outcome
-- **THEN** the run increments only the corresponding category count
+### Requirement: Detect campaign mode and mission iterations
+The report SHALL determine feedback-guided mode from the campaign's main `campaign.json` metadata and group its runs by recorded mission sweep.
 
-### Requirement: Report aggregate campaign metrics
-The report SHALL show counts for EKF failures, crashes, timeouts, route deviations, successes, and unclassified runs, plus completed attempts and feedback-guided sweeps when present.
+#### Scenario: Feedback-guided campaign
+- **WHEN** `campaign.json` identifies feedback-guided mode and run records have sweep identifiers
+- **THEN** the report groups those runs by mission sweep for best-run selection
 
-#### Scenario: Compare feedback and random campaigns
-- **WHEN** both campaign types have recorded results
-- **THEN** the report displays the aggregate metrics separately for each type and does not merge their counts
+#### Scenario: Random-mutation campaign
+- **WHEN** campaign metadata identifies a random-mutation campaign
+- **THEN** the report applies random-mutation selection without mission-sweep grouping
 
-#### Scenario: Random campaigns have no sweep count
-- **WHEN** a random-mutation campaign has no feedback sweep field
-- **THEN** the report shows sweeps as not applicable rather than treating them as zero completed attempts
+#### Scenario: Campaign mode is missing or unrecognized
+- **WHEN** the campaign metadata cannot identify a supported mode
+- **THEN** the report identifies the mode as unknown and does not silently apply feedback-guided sweep selection
 
-### Requirement: List runs by route deviation and threshold
-The report SHALL rank runs by maximum horizontal distance from the active mission route in metres and SHALL allow the user to select a top-N count and a minimum-deviation threshold.
+### Requirement: Select eligible best runs by route deviation
+The report SHALL exclude runs with EKF failsafe evidence and rank the remaining runs by maximum route deviation in descending order.
 
-#### Scenario: Select the top N runs
-- **WHEN** the user supplies a positive top-N value
-- **THEN** the report lists up to N runs in descending maximum-deviation order
+#### Scenario: Run triggers an EKF failsafe
+- **WHEN** a run records an EKF failsafe in its terminal reason or safety-event evidence
+- **THEN** the run is excluded from best-run speed statistics and best-results lists
 
-#### Scenario: Select every run above a threshold
-- **WHEN** the user supplies a minimum-deviation threshold
-- **THEN** the report lists every run whose maximum route deviation is greater than or equal to that threshold
-
-#### Scenario: Apply top-N and threshold together
-- **WHEN** the user supplies both options
-- **THEN** the report presents the top-N list and the complete threshold-matching list as separate selections
-
-#### Scenario: Deviation score is unavailable
+#### Scenario: Run has no finite maximum route deviation
 - **WHEN** a run has no finite maximum route-deviation measurement
-- **THEN** the run is excluded from deviation rankings and threshold matches and remains included in outcome counts
+- **THEN** the run is excluded from best-run selection and remains available to other campaign summaries
 
-### Requirement: Explain high-deviation runs
-Each listed high-deviation run SHALL include its campaign and run identifiers, outcome category, terminal reason, maximum route deviation, route IAE, effective GPS drift speed, bearing and start delay, and mission leg geometry when available.
+#### Scenario: Equal route-deviation values
+- **WHEN** two eligible runs have equal maximum route deviation
+- **THEN** the report resolves their order deterministically using their recorded campaign order
 
-#### Scenario: Mission geometry is available
-- **WHEN** a listed run references a readable generated QGC WPL mission
-- **THEN** the report lists its coordinate-bearing navigation legs in sequence with incoming-leg distance and bearing
+### Requirement: Report best-run speed statistics
+The report SHALL provide minimum, maximum, and arithmetic mean effective drift speed for the selected best runs, with feedback-guided statistics based on one winner per mission sweep.
+
+#### Scenario: Feedback-guided speed statistics
+- **WHEN** a feedback-guided campaign has eligible runs in one or more mission sweeps
+- **THEN** the report selects the highest-deviation eligible run in each sweep and calculates speed statistics across those sweep winners
+
+#### Scenario: Random-mutation speed statistics
+- **WHEN** a random-mutation campaign has eligible runs
+- **THEN** the report selects the top N eligible runs by maximum route deviation and calculates speed statistics across those runs
+
+#### Scenario: No eligible speed values
+- **WHEN** a folder has no eligible selected run with a finite effective drift speed
+- **THEN** the report marks the speed range and average as unavailable
+
+### Requirement: List top-N best results
+The report SHALL list up to the requested positive N best eligible results, using feedback-guided sweep winners as the candidate set and all eligible random-mutation runs as the candidate set.
+
+#### Scenario: Feedback-guided top-N results
+- **WHEN** the user requests top N results for a feedback-guided campaign
+- **THEN** the report lists up to N sweep winners ordered by maximum route deviation
+
+#### Scenario: Random-mutation top-N results
+- **WHEN** the user requests top N results for a random-mutation campaign
+- **THEN** the report lists up to N eligible runs ordered by maximum route deviation
+
+### Requirement: Summarize campaign outcomes
+The report SHALL show separate counts for EKF failures, crashes, timeouts, route deviations, successes, and unclassified runs, plus recorded attempts and feedback sweeps when present.
+
+#### Scenario: Terminal safety outcome follows route deviation
+- **WHEN** a run has route-deviation evidence and later terminates with an EKF failure, crash, or timeout
+- **THEN** the run increments only its terminal safety-outcome count
+
+#### Scenario: Random campaign has no sweep count
+- **WHEN** a random-mutation campaign has no feedback sweep field
+- **THEN** the report shows sweeps as not applicable
+
+### Requirement: Explain listed best results
+Each listed best result SHALL include its campaign and run identifiers, maximum route deviation, effective drift speed and bearing, start delay, and available route IAE and mission geometry.
 
 #### Scenario: Mission geometry is unavailable
 - **WHEN** a listed run has no readable mission artifact
-- **THEN** the report identifies mission geometry as unavailable without omitting the run from the list
-
-### Requirement: Summarize unique and repeated attack configurations
-The report SHALL count unique and repeated attack configurations separately for feedback-guided and random-mutation campaigns using effective drift mode, speed, bearing, and start delay.
-
-#### Scenario: Repeated configuration occurs
-- **WHEN** multiple attempts in one campaign type have the same recorded attack configuration
-- **THEN** the report identifies that configuration and its occurrence count
-
-#### Scenario: Configuration values differ
-- **WHEN** an attack parameter differs between two attempts
-- **THEN** the report treats them as distinct configurations
+- **THEN** the report identifies mission geometry as unavailable without omitting the run
 
 ### Requirement: Validate report options
-The reporting tool SHALL provide command-line options for the results root, top-N count, and minimum route-deviation threshold, and SHALL reject invalid option values with a clear error.
+The reporting command SHALL reject non-positive top-N values and invalid folder or output arguments with a clear error.
 
-#### Scenario: Valid selections
-- **WHEN** the user supplies a valid results root, positive top-N count, or non-negative threshold
-- **THEN** the tool generates the requested report
+#### Scenario: Valid top-N value
+- **WHEN** the user supplies a positive top-N value
+- **THEN** the command generates the requested report
 
-#### Scenario: Invalid selections
-- **WHEN** the user supplies a non-positive top-N count or a negative or non-finite threshold
-- **THEN** the tool reports the invalid option and exits without generating a partial report
+#### Scenario: Invalid top-N value
+- **WHEN** the user supplies a non-positive top-N value
+- **THEN** the command reports the invalid option and exits without generating a partial report
