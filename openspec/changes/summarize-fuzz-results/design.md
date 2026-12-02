@@ -21,7 +21,7 @@ Campaign summaries reference per-attempt `experiment.json` records. Feedback-gui
 
 ### Use a standalone script under `scripts/`
 
-Implement `scripts/summarize_fuzz_results.py` with positional run-folder arguments (one or two), a required `--output` path, and a positive `--top N` option. One folder produces a standalone report; two folders produce separate summaries and a comparison. A standalone script makes the requested location clear and can be run from the repository root without adding a package entry point.
+Implement `scripts/summarize_fuzz_results.py` with positional run-folder arguments (one or two), a required `--output` path, a positive `--top N` option, and an optional finite non-negative `--deviation-threshold-m` option. One folder produces a standalone report; two folders produce separate summaries and a comparison. A standalone script makes the requested location clear and can be run from the repository root without adding a package entry point.
 
 Alternative considered: `python -m gpsfuzzer.reporting`. The user requested a separate scripts folder, so the package CLI is not used.
 
@@ -47,9 +47,14 @@ Render folder summaries, comparisons, outcome counts, speed statistics, best-res
 
 For listed runs, include maximum route deviation, route IAE when available, effective speed, bearing, start delay, and mission-leg geometry when the saved QGC WPL file can be read. Preserve existing exact attack-configuration repeat summaries where their input fields are available.
 
+### Count threshold exceedances independently
+
+When `--deviation-threshold-m` is supplied, count every discovered run in each input folder whose finite maximum route deviation is strictly greater than the threshold. Include EKF-failsafe runs, and do not limit the count to top-N lists or known campaign types. A two-folder comparison shows one count per folder. Runs without a finite maximum deviation do not contribute; without the option, omit the threshold-count line.
+
 ## Risks / Trade-offs
 
 - [Older records may encode EKF evidence or maximum deviation differently] → Support known field fallbacks, identify missing data, and do not silently treat unavailable deviation as zero.
 - [A campaign may not have usable mode or sweep metadata] → Report it as unknown, keep it in basic outcome summaries, and do not apply feedback sweep selection without evidence.
 - [Feedback speed statistics use all sweep winners while the detailed list is limited by N] → Label the candidate population clearly in the report so the two outputs are interpretable.
 - [A text report may be overwritten at a user-selected path] → Require an explicit `--output` argument and include the completed output path in the command result.
+- [Threshold counts could be confused with the EKF-excluded best-run lists] → Label the count as including EKF-failsafe runs and report it independently from the ranked lists.

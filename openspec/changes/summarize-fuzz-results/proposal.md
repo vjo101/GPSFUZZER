@@ -11,6 +11,7 @@ Researchers need a repeatable report of saved fuzzing runs without manually open
 - Define eligible best runs as runs with no EKF failsafe evidence, ranked by maximum route deviation; report the range and average of their effective drift speeds.
 - For feedback-guided campaigns, select the best eligible run in each mission sweep for speed statistics, and select the top N from those sweep winners for the detailed best-results list.
 - For random-mutation campaigns, select the top N eligible runs for both speed statistics and the detailed best-results list.
+- Add an optional maximum-deviation threshold that reports the per-folder count of runs above the threshold, including EKF-failsafe runs.
 - Retain useful campaign outcome summaries and high-deviation run details, including route IAE and available attack and mission information.
 
 ## Capabilities

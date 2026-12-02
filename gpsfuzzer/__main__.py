@@ -52,6 +52,11 @@ def main() -> int:
         type=Path,
         help="replay one saved run's attack inputs and mission artifact",
     )
+    parser.add_argument(
+        "--replay-review",
+        action="store_true",
+        help="keep the replay map open after completion and retain its full track (requires --replay-record --map)",
+    )
     parser.add_argument("--ardupilot", type=Path, required=True, help="ArduPilot checkout")
     parser.add_argument("--results", type=Path, default=Path("results"))
     campaign_mode = parser.add_mutually_exclusive_group()
@@ -96,6 +101,8 @@ def main() -> int:
         help="stop refreshing the shared-memory command after N seconds; for fault testing",
     )
     args = parser.parse_args()
+    if args.replay_review and args.replay_record is None:
+        parser.error("--replay-review requires --replay-record")
     if args.replay_record is not None:
         if args.config is not None:
             parser.error("provide either CONFIG or --replay-record, not both")
@@ -103,6 +110,8 @@ def main() -> int:
             parser.error("--replay-record runs one non-adaptive experiment")
         if args.mission is not None or args.no_mission_mutation:
             parser.error("--replay-record uses the mission artifact saved in its source record")
+        if args.replay_review and not args.map:
+            parser.error("--replay-review requires --map")
         try:
             replay = load_replay_inputs(args.replay_record)
         except ValueError as exc:
@@ -116,6 +125,7 @@ def main() -> int:
             heartbeat_stop_after_s=args.drop_heartbeat_after,
             show_map=args.map,
             show_console=args.console,
+            replay_review=args.replay_review,
             campaign={
                 "campaign_mode": "replay",
                 "replay_of": {

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from gpsfuzzer import DriftConfig, DriftMode, ExperimentConfig, NumericRange
 from gpsfuzzer.ipc import HookStatus, STATE_READY, STATE_STARTING, COMMAND_FORMAT
@@ -118,6 +119,140 @@ class RunnerTests(unittest.TestCase):
             self.assertIn("--console", command)
             self.assertEqual(command[command.index("-S") + 1], "2")
 
+    def test_replay_review_loads_full_trail_module_without_changing_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = ExperimentRunner(Path(tmp) / "ap", Path(tmp) / "results")
+            default_command = runner._sitl_command(
+                Path(tmp) / "normal", "quad", None, show_map=True,
+            )
+            review_command = runner._sitl_command(
+                Path(tmp) / "replay", "quad", None, show_map=True, replay_review=True,
+            )
+            default_args = default_command[default_command.index("--mavproxy-args") + 1]
+            self.assertNotIn("full_replay_trail", default_args)
+            self.assertNotIn("tracklength", default_args)
+            review_args = review_command[review_command.index("--mavproxy-args") + 1]
+            self.assertIn(
+                "--load-module full_replay_trail",
+                review_args,
+            )
+            self.assertNotIn("tracklength", review_args)
+
+    def test_full_replay_trail_module_retains_more_than_sixty_points(self):
+        module_dir = Path(__file__).resolve().parents[1] / "gpsfuzzer" / "mavproxy_modules"
+        script = r'''
+import itertools
+import math
+import sys
+from types import SimpleNamespace
+
+sys.path.insert(0, sys.argv[1])
+from MAVProxy.modules.mavproxy_map import mp_slipmap_util
+
+ordinary = mp_slipmap_util.SlipTrail(points=[])
+from full_replay_trail import init
+init(object())
+replay_trails = [mp_slipmap_util.SlipTrail() for _ in range(3)]
+assert ordinary.count == 60
+assert all(math.isinf(trail.count) for trail in replay_trails)
+assert len({id(trail.points) for trail in replay_trails}) == 3
+
+clock = itertools.count(1)
+mp_slipmap_util.time.time = lambda: next(clock)
+ordinary.last_time = 0
+for trail in replay_trails:
+    trail.last_time = 0
+for index in range(70):
+    position = SimpleNamespace(latlon=(index, index))
+    ordinary.update_position(position)
+    for source_index, trail in enumerate(replay_trails):
+        trail.update_position(SimpleNamespace(latlon=(source_index, index)))
+assert len(ordinary.points) == 60, len(ordinary.points)
+assert all(len(trail.points) == 70 for trail in replay_trails)
+assert [trail.points[0] for trail in replay_trails] == [(0, 0), (1, 0), (2, 0)]
+'''
+        completed = subprocess.run(
+            [sys.executable, "-c", script, str(module_dir)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr or completed.stdout)
+
+    def test_replay_review_exposes_mavproxy_module_on_pythonpath(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            block = FakeBlock()
+            launched = {}
+
+            def process_factory(command, **kwargs):
+                launched["command"] = command
+                launched.update(kwargs)
+                return FakeProcess()
+
+            runner = ExperimentRunner(
+                root / "ardupilot",
+                root / "results",
+                process_factory=process_factory,
+                mavlink_factory=FakeConnection,
+                block_factory=lambda: block,
+                process_stopper=lambda process: None,
+                ready_timeout_s=1.0,
+                poll_interval_s=0.001,
+                heartbeat_interval_s=0.01,
+            )
+            with patch.object(ExperimentRunner, "_wait_for_replay_review"):
+                runner.run(
+                    ExperimentConfig(seed=29, duration_s=0.01),
+                    show_map=True,
+                    replay_review=True,
+                )
+
+            module_dir = str(Path(__file__).resolve().parents[1] / "gpsfuzzer" / "mavproxy_modules")
+            self.assertIn(
+                module_dir,
+                launched["env"]["PYTHONPATH"].split(os.pathsep),
+            )
+
+    def test_replay_review_wait_informs_user_and_waits_for_window_close(self):
+        class ReviewProcess:
+            waited = False
+
+            def wait(self):
+                self.waited = True
+
+        process = ReviewProcess()
+        with patch("builtins.print") as output:
+            ExperimentRunner._wait_for_replay_review(process, Path("results/replay/experiment.json"))
+        self.assertTrue(process.waited)
+        self.assertIn("Close the MAVProxy map and console windows", output.call_args.args[0])
+
+    def test_replay_review_writes_record_before_wait_and_cleans_after_close(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            block = FakeBlock()
+            events = []
+            runner = self._runner(
+                root,
+                block,
+                process_stopper=lambda process: events.append(("stop", process)),
+            )
+
+            def wait_for_review(process, record_path):
+                self.assertTrue(record_path.is_file())
+                events.append(("wait", process))
+
+            with patch.object(ExperimentRunner, "_wait_for_replay_review", side_effect=wait_for_review):
+                result = runner.run(
+                    ExperimentConfig(seed=23, duration_s=0.01),
+                    show_map=True,
+                    replay_review=True,
+                )
+
+            self.assertEqual([event[0] for event in events], ["wait", "stop"])
+            record = json.loads(result.record_path.read_text())
+            self.assertTrue(record["sitl"]["replay_review"])
+
     def _runner(
         self,
         root,
@@ -125,11 +260,12 @@ class RunnerTests(unittest.TestCase):
         timeout=5.0,
         mavlink_factory=FakeConnection,
         process_stopper=None,
+        process_factory=None,
     ):
         return ExperimentRunner(
             root / "ardupilot",
             root / "results",
-            process_factory=lambda *args, **kwargs: FakeProcess(),
+            process_factory=process_factory or (lambda *args, **kwargs: FakeProcess()),
             mavlink_factory=mavlink_factory,
             block_factory=lambda: block,
             process_stopper=process_stopper or (lambda process: None),

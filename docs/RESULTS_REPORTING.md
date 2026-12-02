@@ -19,18 +19,27 @@ Compare feedback-guided and random-mutation folders with:
 ./.venv/bin/python scripts/summarize_fuzz_results.py \
   results/feedback-guided results/random-mutation-runs \
   --output results/campaign-comparison.txt \
-  --top 10
+  --top 10 --deviation-threshold-m 50 --deviation-threshold-m 100
 ```
 
 The command accepts exactly one or two existing run folders. `--output` is
 required. `--top N` controls the number of results in each best-results list and defaults to
-10; N must be a positive integer. The report contains campaign status and
+10; N must be a positive integer. `--deviation-threshold-m METRES` is
+repeatable; each value must be finite and non-negative. The report contains campaign status and
 attempt counts, mutually exclusive outcome counts, speed statistics, best-run
 details, repeated attack configurations, and warnings for missing or malformed
 records. A one-folder report has no comparison section. With two folders, the
 report keeps their summaries separate and includes comparison metrics.
 
 ## Best-run selection and speed statistics
+
+For each supplied `--deviation-threshold-m METRES` value, each folder summary
+counts all discovered runs whose finite maximum route deviation is strictly
+greater than that threshold. Counts include EKF-failsafe runs and are
+independent of the top-N lists. In a two-folder report, each folder gets its
+own count for every threshold. Runs whose deviation equals a threshold, or
+whose maximum deviation is unavailable, are not counted. Without the option,
+the report omits these counts.
 
 The report has two separately ranked lists: the top N runs without an EKF
 failsafe and the top N runs with an EKF failsafe. Both lists rank by maximum

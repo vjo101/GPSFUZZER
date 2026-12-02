@@ -148,6 +148,7 @@ class ExperimentRunner:
         simulation_speedup: float = 2.0,
         show_map: bool = False,
         show_console: bool = False,
+        replay_review: bool = False,
     ) -> list[str]:
         mavproxy_enabled = show_map or show_console
         command = [
@@ -169,9 +170,18 @@ class ExperimentRunner:
             command.extend(["--out", "127.0.0.1:14550"])
             mavproxy_args = ["--non-interactive"]
             if show_map:
+                if replay_review:
+                    # sim_vehicle passes its inherited PYTHONPATH through to
+                    # MAVProxy, where the review-only module is loaded before
+                    # the map module creates vehicle icons.
+                    mavproxy_args.extend(["--load-module", "full_replay_trail"])
+                map_commands = [
+                    "map set showgpspos 1",
+                    "map set showsimpos 1",
+                    "map set showahrspos 1",
+                ]
                 mavproxy_args.append(
-                    '--cmd "map set showgpspos 1; map set showsimpos 1; '
-                    'map set showahrspos 1"'
+                    '--cmd "' + "; ".join(map_commands) + '"'
                 )
                 command.append("--map")
             if show_console:
@@ -234,12 +244,19 @@ class ExperimentRunner:
             except (OSError, AttributeError):
                 if process.poll() is None:
                     process.kill()
-
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
+
+    @staticmethod
+    def _wait_for_replay_review(process, record_path: Path) -> None:
+        print(
+            "Replay observation is complete. The replay record is available at "
+            f"{record_path}. Close the MAVProxy map and console windows to finish replay review."
+        )
+        process.wait()
 
     @staticmethod
     def _write_telemetry_message(stream, message) -> bool:
@@ -297,6 +314,7 @@ class ExperimentRunner:
         heartbeat_stop_after_s: float | None = None,
         show_map: bool = False,
         show_console: bool = False,
+        replay_review: bool = False,
         campaign: dict | None = None,
     ) -> RunResult:
         """Run SITL, fail on unavailable/stale hook, and retain partial outputs."""
@@ -305,6 +323,8 @@ class ExperimentRunner:
             not math.isfinite(heartbeat_stop_after_s) or heartbeat_stop_after_s < 0
         ):
             raise ValueError("heartbeat_stop_after_s must be non-negative and finite")
+        if replay_review and not show_map:
+            raise ValueError("replay_review requires show_map")
         run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         run_dir = self.results_dir / run_id
         run_dir.mkdir(parents=True, exist_ok=False)
@@ -336,6 +356,7 @@ class ExperimentRunner:
         effective_simulation_speedup = None
         simulation_speedup_applied_monotonic_ns = None
         process = None
+        review_process = None
         connection = None
         block = None
         started_at = time.monotonic()
@@ -361,6 +382,7 @@ class ExperimentRunner:
             simulation_speedup=config.simulation_speedup,
             show_map=show_map,
             show_console=show_console,
+            replay_review=replay_review,
         )
 
         def disable_drift_for_landing(trigger_at=None, *, wait_for_ack=True) -> None:
@@ -460,13 +482,23 @@ class ExperimentRunner:
             connection = self._open_mavlink(mavlink_port)
             console = console_path.open("w", encoding="utf-8")
             try:
-                process = self.process_factory(
-                    command,
-                    cwd=self.ardupilot_dir,
-                    stdout=console,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
+                process_kwargs = {
+                    "cwd": self.ardupilot_dir,
+                    "stdout": console,
+                    "stderr": subprocess.STDOUT,
+                    "start_new_session": True,
+                }
+                if replay_review and show_map:
+                    process_env = os.environ.copy()
+                    module_dir = str(Path(__file__).resolve().parent / "mavproxy_modules")
+                    inherited_pythonpath = process_env.get("PYTHONPATH")
+                    process_env["PYTHONPATH"] = os.pathsep.join(
+                        value
+                        for value in (module_dir, inherited_pythonpath)
+                        if value
+                    )
+                    process_kwargs["env"] = process_env
+                process = self.process_factory(command, **process_kwargs)
                 while time.monotonic() - started_at < self.ready_timeout_s:
                     if process.poll() is not None:
                         termination_reason = f"sitl_exited_before_ready:{process.returncode}"
@@ -815,11 +847,14 @@ class ExperimentRunner:
                         time.sleep(self.poll_interval_s)
                 except Exception:
                     pass
-            try:
-                self.process_stopper(process)
-            except Exception as exc:
-                cleanup_complete = False
-                cleanup_errors.append(f"process_group_cleanup:{type(exc).__name__}:{exc}")
+            if replay_review and ready_at is not None and process is not None and process.poll() is None:
+                review_process = process
+            else:
+                try:
+                    self.process_stopper(process)
+                except Exception as exc:
+                    cleanup_complete = False
+                    cleanup_errors.append(f"process_group_cleanup:{type(exc).__name__}:{exc}")
             if connection is not None:
                 try:
                     connection.close()
@@ -890,6 +925,7 @@ class ExperimentRunner:
                 "mavproxy_enabled": mavproxy_enabled,
                 "map_enabled": show_map,
                 "console_enabled": show_console,
+                "replay_review": replay_review,
                 "telemetry_port": mavlink_port,
                 "simulation_speedup": {
                     "requested": config.simulation_speedup,
@@ -928,6 +964,25 @@ class ExperimentRunner:
             },
         }
         record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        if review_process is not None:
+            try:
+                self._wait_for_replay_review(review_process, record_path)
+            except KeyboardInterrupt:
+                termination_reason = "user_interrupted_review"
+                run_status = "incomplete"
+            finally:
+                try:
+                    self.process_stopper(review_process)
+                except Exception as exc:
+                    cleanup_complete = False
+                    cleanup_errors.append(f"process_group_cleanup:{type(exc).__name__}:{exc}")
+            if not cleanup_complete:
+                run_status = "failed"
+                termination_reason = f"{termination_reason};cleanup_failed"
+            record["status"] = run_status
+            record["termination_reason"] = termination_reason
+            record["cleanup"] = {"complete": cleanup_complete, "errors": cleanup_errors}
+            record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         return RunResult(
             run_id, run_status, termination_reason,
             round(ended_at - started_at, 3), effective, record_path,

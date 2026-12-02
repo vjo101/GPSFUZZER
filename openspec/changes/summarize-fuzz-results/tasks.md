@@ -19,3 +19,4 @@
 - [x] 3.2 Write the report file with independent folder summaries, comparison, speed statistics, top-result details, and warnings; verify report content and output-write error handling using fixture result trees.
 - [x] 3.3 Document the command, folder layout, selection rules, EKF exclusion, speed statistics, and a working example; verify documented options match the script help output.
 - [x] 3.4 Run the script against available feedback-guided and random-mutation results and verify it completes, separates folders, and writes the requested output file.
+- [x] 3.5 Add optional `--deviation-threshold-m` counting across all discovered runs, including EKF-failsafe runs, and document the per-folder count; verify strict threshold boundaries, unavailable deviations, invalid values, and one- and two-folder reports.

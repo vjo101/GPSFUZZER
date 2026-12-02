@@ -344,6 +344,7 @@ class ReportingLoadTests(unittest.TestCase):
             self.assertIn("Folder 1", report_one)
             self.assertNotIn("Folder comparison", report_one)
             self.assertIn("Top N: 2", report_one)
+            self.assertNotIn("Runs above", report_one)
 
             output_two = root / "two.txt"
             result = subprocess.run(
@@ -377,6 +378,17 @@ class ReportingLoadTests(unittest.TestCase):
                 [sys.executable, script, str(folder)], text=True, capture_output=True,
             )
             self.assertEqual(missing_output.returncode, 2)
+
+            for threshold in ("-1", "nan", "inf"):
+                output = root / f"invalid-{threshold}.txt"
+                invalid_threshold = subprocess.run(
+                    [sys.executable, script, str(folder), "--output", str(output),
+                     "--deviation-threshold-m", threshold],
+                    text=True, capture_output=True,
+                )
+                self.assertEqual(invalid_threshold.returncode, 2)
+                self.assertIn("finite, non-negative", invalid_threshold.stderr)
+                self.assertFalse(output.exists())
 
             output_is_directory = subprocess.run(
                 [sys.executable, script, str(folder), "--output", str(folder)],
@@ -420,6 +432,65 @@ class ReportingLoadTests(unittest.TestCase):
             self.assertIn("run-2", report)
             self.assertNotIn("run-0 (", report)
 
+    def test_threshold_counts_all_runs_in_each_folder_including_ekf(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folders = []
+            for folder_name, values in (
+                ("first", (("equal", 10.0, False), ("over", 10.01, False), ("ekf", 15.0, True), ("missing", None, False))),
+                ("second", (("second-over", 12.0, False), ("second-equal", 10.0, False))),
+            ):
+                campaign_dir = root / folder_name / "campaign"
+                rows = []
+                for run_id, deviation, ekf in values:
+                    row = {"run_id": run_id, "record": f"runs/{run_id}/experiment.json"}
+                    if deviation is not None:
+                        row["rank"] = {"maximum_route_deviation_m": deviation}
+                    if ekf:
+                        row["termination_reason"] = "ekf_failsafe"
+                    rows.append(row)
+                    self._write_json(campaign_dir / "runs" / run_id / "experiment.json", {
+                        "run_id": run_id,
+                        "mission": {"outcome": {
+                            "safety_events": [{"category": "ekf_failsafe"}] if ekf else [],
+                        }},
+                    })
+                self._write_json(campaign_dir / "campaign.json", {
+                    "campaign_id": folder_name, "mode": "fixed_count",
+                    "completed_attempts": len(rows), "runs": rows,
+                })
+                folders.append(root / folder_name)
+
+            output_one = root / "threshold-one.txt"
+            script = str(Path(__file__).parents[1] / "scripts/summarize_fuzz_results.py")
+            one_result = subprocess.run(
+                [sys.executable, script, str(folders[0]), "--output", str(output_one),
+                 "--deviation-threshold-m", "10", "--deviation-threshold-m", "12"],
+                text=True, capture_output=True,
+            )
+            self.assertEqual(one_result.returncode, 0, one_result.stderr)
+            one_report = output_one.read_text(encoding="utf-8")
+            self.assertIn("Maximum-deviation thresholds: 10, 12 m", one_report)
+            self.assertIn("Runs above 10 m maximum route deviation (including EKF-failsafe runs): 2", one_report)
+            self.assertIn("Runs above 12 m maximum route deviation (including EKF-failsafe runs): 1", one_report)
+            self.assertEqual(one_report.count("Runs above "), 2)
+
+            output = root / "threshold-report.txt"
+            result = subprocess.run(
+                [sys.executable, script, str(folders[0]), str(folders[1]),
+                 "--output", str(output), "--deviation-threshold-m", "10",
+                 "--deviation-threshold-m", "12"],
+                text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = output.read_text(encoding="utf-8")
+            self.assertIn("Runs above 10 m maximum route deviation (including EKF-failsafe runs): 2", report)
+            self.assertIn("Runs above 10 m maximum route deviation (including EKF-failsafe runs): 1", report)
+            self.assertIn("Runs above 12 m maximum route deviation (including EKF-failsafe runs): 1", report)
+            self.assertIn("Runs above 12 m maximum route deviation (including EKF-failsafe runs): 0", report)
+            self.assertEqual(report.count("Runs above 10 m maximum route deviation"), 2)
+            self.assertEqual(report.count("Runs above 12 m maximum route deviation"), 2)
+
     def test_reporting_documentation_matches_script_help(self):
         repository = Path(__file__).parents[1]
         script = repository / "scripts/summarize_fuzz_results.py"
@@ -431,6 +502,8 @@ class ReportingLoadTests(unittest.TestCase):
         self.assertIn("--output", documentation)
         self.assertIn("--top N", help_text)
         self.assertIn("--top N", documentation)
+        self.assertIn("--deviation-threshold-m", help_text)
+        self.assertIn("--deviation-threshold-m", documentation)
         self.assertIn("defaults to\n10", documentation)
 
 

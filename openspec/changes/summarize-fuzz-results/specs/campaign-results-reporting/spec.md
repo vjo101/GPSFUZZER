@@ -106,6 +106,36 @@ Each listed best result SHALL include its campaign and run identifiers, maximum 
 - **WHEN** a listed run has no readable mission artifact
 - **THEN** the report identifies mission geometry as unavailable without omitting the run
 
+### Requirement: Count runs above a maximum-deviation threshold
+When the user supplies a maximum route-deviation threshold, the report SHALL count discovered runs whose finite maximum route deviation is strictly greater than that threshold, including runs with EKF failsafe evidence.
+
+#### Scenario: Count threshold-exceeding runs in one folder
+- **WHEN** the user supplies a threshold for a one-folder report
+- **THEN** the report includes the number of runs in that folder above the threshold, including EKF-failsafe runs
+
+#### Scenario: Compare threshold counts for two folders
+- **WHEN** the user supplies a threshold for a two-folder report
+- **THEN** the report shows an independent count for each folder
+
+#### Scenario: Deviation equals the threshold
+- **WHEN** a run's maximum route deviation equals the supplied threshold
+- **THEN** the run is not included in the above-threshold count
+
+#### Scenario: Run has no finite maximum deviation
+- **WHEN** a discovered run has no finite maximum route-deviation value
+- **THEN** the run is not included in the above-threshold count
+
+### Requirement: Validate the deviation threshold
+The reporting command SHALL accept an optional finite, non-negative maximum route-deviation threshold and reject invalid values before writing a report.
+
+#### Scenario: Valid threshold
+- **WHEN** the user supplies a finite, non-negative threshold
+- **THEN** the report is generated and includes the above-threshold count
+
+#### Scenario: Invalid threshold
+- **WHEN** the user supplies a negative or non-finite threshold
+- **THEN** the command reports the invalid option and exits without generating a partial report
+
 ### Requirement: Validate report options
 The reporting command SHALL reject non-positive top-N values and invalid folder or output arguments with a clear error.
 

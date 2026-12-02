@@ -171,6 +171,15 @@ the attack inputs, route, seed, requested duration, speedup, frame, and
 location; it does not guarantee the same SITL outcome because scheduling and
 source revisions can change behavior.
 
+For a post-run visual review, add `--map --replay-review` (and optionally
+`--console`) to the replay command. Review mode loads GPSFuzzer's MAVProxy
+trail-retention module before the map module, so the GPS, simulator, and
+AHRS/EKF trails retain their full point histories for the replay. The replay
+record remains available when observation completes, and the MAVProxy session
+stays open for inspection. Close the map and console windows to let GPSFuzzer
+stop and reap SITL and MAVProxy. Review mode requires `--map` because trail
+retention applies to the map overlays.
+
 ## Seeded mission generation
 
 When a campaign is given a WPL mission, GPSFuzzer can use it as a home and

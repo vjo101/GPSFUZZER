@@ -117,6 +117,47 @@ class ReplayTests(unittest.TestCase):
                     main()
                 runner.assert_not_called()
 
+    def test_cli_replay_review_requires_replay_and_map_before_runner_start(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            record = self._write_record(root)
+            for argv in (
+                ["gpsfuzzer", "--ardupilot", str(root), "--replay-review"],
+                ["gpsfuzzer", "--ardupilot", str(root), "--replay-record", str(record), "--replay-review"],
+            ):
+                with self.subTest(argv=argv), patch("gpsfuzzer.__main__.ExperimentRunner") as runner, patch(
+                    "sys.argv", argv,
+                ):
+                    with self.assertRaises(SystemExit):
+                        main()
+                    runner.assert_not_called()
+
+    def test_cli_passes_replay_review_to_runner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            record = self._write_record(root)
+            captured = []
+
+            class FakeRunner:
+                def __init__(self, *args):
+                    pass
+
+                def run(self, config, **kwargs):
+                    captured.append(kwargs)
+                    return type("Result", (), {
+                        "status": "completed",
+                        "record_path": root / "replay" / "experiment.json",
+                    })()
+
+            with patch("gpsfuzzer.__main__.ExperimentRunner", FakeRunner), patch(
+                "sys.argv",
+                ["gpsfuzzer", "--ardupilot", str(root), "--replay-record", str(record),
+                 "--replay-review", "--map"],
+            ):
+                self.assertEqual(main(), 0)
+
+            self.assertTrue(captured[0]["replay_review"])
+
 
 if __name__ == "__main__":
     unittest.main()
