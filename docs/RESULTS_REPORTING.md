@@ -63,8 +63,11 @@ are excluded from the speed calculation and reported as unavailable if no
 selected speed remains. The detailed list includes route IAE, effective speed,
 bearing, start delay, and mission-leg distances and bearings where available.
 
-Campaign outcome counts classify terminal crash, EKF failure, and timeout
-before route deviation, so a run that deviates and later triggers an EKF
-failsafe contributes only to the EKF-failure count. This outcome classification
-is separate from the lists: EKF failsafe runs appear in their own list and
-remain excluded from speed statistics.
+Campaign outcome counts use this exclusive precedence: crash, EKF failure,
+route deviation, timeout, success, then unclassified. A run that deviates and
+later triggers an EKF failsafe contributes only to the EKF-failure count; a run
+that deviates and later times out contributes only to the route-deviation
+count. Per-run details still show the terminal reason, such as
+`landing_timeout`. This outcome classification is separate from the lists:
+EKF failsafe runs appear in their own list and remain excluded from speed
+statistics.

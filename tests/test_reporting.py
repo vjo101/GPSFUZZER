@@ -11,6 +11,7 @@ from scripts.summarize_fuzz_results import (
     _campaign_kind,
     _eligible_best_runs,
     _feedback_sweep_groups,
+    _format_run_detail,
     _folder_metrics,
     _load_folder,
     _mission_legs,
@@ -126,15 +127,19 @@ class ReportingLoadTests(unittest.TestCase):
             run("ekf", "ekf_failsafe", {"reason": "route_deviation", "first_deviation": {"distance_m": 100}}, 100),
             run("ekf-event", None, {"reason": "route_deviation", "first_deviation": {"distance_m": 110}, "safety_events": [{"category": "ekf_failure"}]}, 110),
             run("crash", "crash_detected", {"first_deviation": {"distance_m": 90}}, 90),
-            run("timeout", "mission_timeout", {"first_deviation": {"distance_m": 80}}, 80),
+            run("timeout-deviation", "mission_timeout", {"first_deviation": {"distance_m": 80}}, 80),
             run("deviation", "duration_elapsed", {"reason": "route_deviation", "first_deviation": {"distance_m": 70}}, 70),
+            run("timeout-only", "mission_timeout", {}),
             run("success", "landed_at_final_waypoint", {"category": "success"}, 60),
             run("unknown", None, {}, 50),
         ]
         categories = [_outcome_category(item) for item in runs]
-        self.assertEqual(categories, ["ekf_failure", "ekf_failure", "crash", "timeout", "route_deviation", "success", "unclassified"])
+        self.assertEqual(categories, ["ekf_failure", "ekf_failure", "crash", "route_deviation", "route_deviation", "timeout", "success", "unclassified"])
+        timeout_deviation_detail = "\n".join(_format_run_detail(runs[3]))
+        self.assertIn("(route_deviation)", timeout_deviation_detail)
+        self.assertIn("Termination: mission_timeout", timeout_deviation_detail)
         candidates = _eligible_best_runs(runs)
-        self.assertEqual([item.run_id for item in candidates], ["crash", "timeout", "deviation", "success", "unknown"])
+        self.assertEqual([item.run_id for item in candidates], ["crash", "timeout-deviation", "deviation", "success", "unknown"])
         self.assertNotIn("ekf", [item.run_id for item in candidates])
         self.assertNotIn("ekf-event", [item.run_id for item in candidates])
 

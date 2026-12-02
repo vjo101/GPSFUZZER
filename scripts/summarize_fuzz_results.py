@@ -243,10 +243,10 @@ def _outcome_category(run: RunRecord) -> str:
         return "crash"
     if "ekf" in all_text and ("fail" in all_text or "failsafe" in all_text):
         return "ekf_failure"
-    if "timeout" in terminal or "timed_out" in terminal:
-        return "timeout"
     if outcome.get("first_deviation") or outcome.get("reason") == "route_deviation":
         return "route_deviation"
+    if "timeout" in terminal or "timed_out" in terminal:
+        return "timeout"
     category = str(outcome.get("category") or "").casefold()
     if category in {"success", "succeeded"} or "landed_at_final_waypoint" in reason:
         return "success"
