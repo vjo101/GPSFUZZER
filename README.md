@@ -1,3 +1,4 @@
+# Setup and Running GPSFuzzer with Docker
 ## Docker setup
 
 We use docker to make the simulator easy to run so you don't have to worry about installing all the dependencies.
