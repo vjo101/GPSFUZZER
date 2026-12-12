@@ -15,25 +15,101 @@ The ardupilot repo will be in the /opt directory
 
 Run 
 ```
-docker run --rm   --user "$(id -u):$(id -g)"   --env DISPLAY   --env XAUTHORITY=/tmp/.Xauthority   --mount type=bind,source=/tmp/.X11-unix,target=/tmp/.X11-unix   --mount "type=bind,source=${XAUTHORITY:-$HOME/.Xauthority},target=/tmp/.Xauthority,readonly"   --mount "type=bind,source=$PWD/results,target=/results"   --mount "type=bind,source=$PWD/configs,target=/configs,readonly"   --mount "type=bind,source=$PWD/waypoints.txt,target=/inputs/waypoints.txt,readonly"   gpsfuzzer-sitl:local   /configs/sitl-random-mutation.json   --until-stopped   --ardupilot /opt/ardupilot   --results /results   --map --console   --mission /inputs/waypoints.txt
+docker run --rm \
+--user "$(id -u):$(id -g)" \
+--env DISPLAY \
+--env XAUTHORITY=/tmp/.Xauthority \
+--mount type=bind,source=/tmp/.X11-unix,target=/tmp/.X11-unix \
+--mount "type=bind,source=${XAUTHORITY:-$HOME/.Xauthority},target=/tmp/.Xauthority,readonly" \
+--mount "type=bind,source=$PWD/results,target=/results" \
+--mount "type=bind,source=$PWD/configs,target=/configs,readonly" \
+--mount "type=bind,source=$PWD/waypoints.txt,target=/inputs/waypoints.txt,readonly" \
+gpsfuzzer-sitl:local \
+/configs/sitl-random-mutation.json \
+--until-stopped \
+--ardupilot /opt/ardupilot \
+--results /results \
+--map --console \
+--mission /inputs/waypoints.txt
 ```
+### Running Headless
+when running with no GUI, these lines are not needed:
+```
+...
+--env DISPLAY \
+--env XAUTHORITY=/tmp/.Xauthority \
+--mount type=bind,source=/tmp/.X11-unix,target=/tmp/.X11-unix \
+--mount "type=bind,source=${XAUTHORITY:-$HOME/.Xauthority},target=/tmp/.Xauthority,readonly" \
+...
+--map --console \
+```
+### Run Arguments
+| Argument | What it does |
+|---|---|
+| --ardupilot PATH | Sets the path to the ArduPilot source tree used to run SITL. |
+| --results PATH | Sets where experiment results are saved. Defaults to results/. |
+| --mission PATH | Supplies a waypoint mission for the run. |
+| --seed N | Sets the random seed so the run can be reproduced. |
+| --location LAT,LON,ALT,HEADING | Sets the SITL starting location and heading. |
+| --baseline | Run with GPS mutation disabled. |
+| --feedback-guided | Enables feedback-guided fuzzing behavior. |
+
+| --replay-record REPLAY_RECORD | replay one saved run's attack inputs and mission artifact. |
+| --replay-review | keep the replay map open after completion and retain its full track (requires --replay-record --map) |
+  --iterations ITERATIONS
+                        number of independent SITL experiments to run in this
+                        campaign
+  --until-stopped       keep running independent experiments until interrupted
+                        with Ctrl-C
+  --mission MISSION     optional QGroundControl WPL mission to execute
+  --no-mission-mutation
+                        execute the supplied WPL mission unchanged instead of
+                        generating a route per iteration
+  --location LOCATION   optional LAT,LON,ALT,HEADING for SITL
+  --map                 launch MAVProxy's live map with GPS, simulator truth,
+                        and AHRS/EKF overlays
+  --console             launch MAVProxy's live console alongside SITL
+  --drop-heartbeat-after DROP_HEARTBEAT_AFTER
+                        stop refreshing the shared-memory command after N
+                        seconds; for fault testing
+
 
 TODO: 
-- explain what causes the gui to pop up
-- explain each command argument
-- explain config files
-- explain waypoints file
+[x] explain what causes the gui to pop up
+[ ] explain each command argument
+[ ] explain config files
+[ ] explain waypoints file
+[ ] explain each folder
+[ ] explain how to analyze results using scripts and rerun runs
 
-## Results reporting
-
-Use [`docs/RESULTS_REPORTING.md`](docs/RESULTS_REPORTING.md) to summarize one
-saved run folder or compare two folders. Reports are written to a path passed
-with `--output`.
-
-## Containerized SITL
-
-For a reproducible environment with the modified ArduPilot SITL build included,
-see [`docs/CONTAINER.md`](docs/CONTAINER.md). It supports headless runs and
-optional Linux X11/XWayland forwarding for the MAVProxy map and console. The
-image build uses pinned source revisions; campaign results are written to a
-host-mounted directory.
+## Directory structure
+GPSFUZZER/
+├── gpsfuzzer/                     # Main Python application package
+│   ├── __init__.py                # Package initialization
+│   ├── __main__.py                # Command-line entry point
+│   ├── campaign.py                # Campaign and repeated-experiment orchestration
+│   ├── config.py                  # Experiment configuration classes and validation
+│   ├── disruption.py              # Ranks and compares observed disruptions
+│   ├── drift.py                   # GPS drift sampling and representation
+│   ├── feedback.py                # Feedback-guided search strategies
+│   ├── ipc.py                     # Shared-memory communication with ArduPilot
+│   ├── mission.py                 # Mission upload, monitoring, and timeout handling
+│   ├── mission_mutation.py        # Generates mutated QGroundControl missions
+│   ├── outcome.py                 # Detects mission and flight outcomes
+│   ├── replay.py                  # Loads previous experiment inputs for replay
+│   ├── runner.py                  # Executes individual SITL experiments
+│   └── mavproxy_modules/          # Custom MAVProxy visualization modules
+│       └── full_replay_trail.py   # Displays complete replay tracks
+│
+├── configs/                       # JSON experiment configurations
+├── docs/                          # documentation generated by agent as it created
+├── scripts/                       # scripts for docker and analyzing results
+├── openspec/                      # Openspec. Used for creating specification for AI agents
+├── results/                       # Campaign outputs, reports, logs, and archives (from zenodo repo)
+├── mid_term-prototype-code/       # Code for Midterm Prototype
+│
+├── Dockerfile                     # Builds the reproducible GPSFuzzer SITL image
+├── README.md                      # Setup and basic run instructions
+├── AGENTS.md                      # Repository-specific development instructions
+├── requirements.txt               # Python dependencies
+├── waypoints.txt                  # Mission used as an input for mission mutation
