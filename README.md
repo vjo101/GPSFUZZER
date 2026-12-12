@@ -14,22 +14,7 @@ The ardupilot repo will be in the /opt directory
 
 Run 
 ```
-docker run --rm \
---user "$(id -u):$(id -g)" \
---env DISPLAY \
---env XAUTHORITY=/tmp/.Xauthority\
---mount type=bind,source=/tmp/.X11-unix,target=/tmp/.X11-unix \
---mount "type=bind,source=${XAUTHORITY:-$HOME/.Xauthority},target=/tmp/.Xauthority,readonly" \
---mount "type=bind,source=$PWD/results,target=/results" \
---mount "type=bind,source=$PWD/configs,target=/configs,readonly" \
---mount "type=bind,source=$PWD/waypoints.txt,target=/inputs/waypoints.txt,readonly" \
-gpsfuzzer-sitl:local \
-/configs/sitl-random-mutation.json \
---until-stopped \
---ardupilot /opt/ardupilot \
---results /results \
---map --console \
---mission /inputs/waypoints.txt
+docker run --rm   --user "$(id -u):$(id -g)"   --env DISPLAY   --env XAUTHORITY=/tmp/.Xauthority   --mount type=bind,source=/tmp/.X11-unix,target=/tmp/.X11-unix   --mount "type=bind,source=${XAUTHORITY:-$HOME/.Xauthority},target=/tmp/.Xauthority,readonly"   --mount "type=bind,source=$PWD/results,target=/results"   --mount "type=bind,source=$PWD/configs,target=/configs,readonly"   --mount "type=bind,source=$PWD/waypoints.txt,target=/inputs/waypoints.txt,readonly"   gpsfuzzer-sitl:local   /configs/sitl-random-mutation.json   --until-stopped   --ardupilot /opt/ardupilot   --results /results   --map --console   --mission /inputs/waypoints.txt
 ```
 
 TODO: 
