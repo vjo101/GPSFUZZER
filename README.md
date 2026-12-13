@@ -56,22 +56,14 @@ when running with no GUI, these lines are not needed:
 
 | --replay-record REPLAY_RECORD | replay one saved run's attack inputs and mission artifact. |
 | --replay-review | keep the replay map open after completion and retain its full track (requires --replay-record --map) |
-  --iterations ITERATIONS
-                        number of independent SITL experiments to run in this
-                        campaign
-  --until-stopped       keep running independent experiments until interrupted
-                        with Ctrl-C
-  --mission MISSION     optional QGroundControl WPL mission to execute
-  --no-mission-mutation
-                        execute the supplied WPL mission unchanged instead of
-                        generating a route per iteration
-  --location LOCATION   optional LAT,LON,ALT,HEADING for SITL
-  --map                 launch MAVProxy's live map with GPS, simulator truth,
-                        and AHRS/EKF overlays
-  --console             launch MAVProxy's live console alongside SITL
-  --drop-heartbeat-after DROP_HEARTBEAT_AFTER
-                        stop refreshing the shared-memory command after N
-                        seconds; for fault testing
+|  --iterations ITERATIONS | number of independent SITL experiments to run in this campaign |
+|  --until-stopped | keep running independent experiments until interrupted with Ctrl-C |
+|  --mission MISSION | optional QGroundControl WPL mission to execute |
+|  --no-mission-mutation | execute the supplied WPL mission unchanged instead of generating a route per iteration |
+|  --location LOCATION | optional LAT,LON,ALT,HEADING for SITL |
+|  --map | launch MAVProxy's live map with GPS, simulator truth, and AHRS/EKF overlays |
+|  --console | launch MAVProxy's live console alongside SITL |
+|  --drop-heartbeat-after DROP_HEARTBEAT_AFTER | stop refreshing the shared-memory command after N seconds; for fault testing |
 
 ### Config Files
 The 2 config files that are used are the sitl-feedback-validation.json and sitl-random-mutation.json each for thier respective fuzzing runs
