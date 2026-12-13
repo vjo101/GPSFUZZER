@@ -112,9 +112,20 @@ In each campaign folder there will be the following:
   - The maximum deviation is stated by "maximum_deviation_m"
 
 ### Summarize fuzz results
-```python scripts/summarize_fuzz_results.py   results/feedback-guided-runs results/random-mutation-runs   --output results/campaign-comparison-ekf.txt   --top 10```
-  - You can provide 1 result folder for a summary of the results or 2 folders when you want a comparison 
-    - These are not folders of individual runs but ones that contain a campaign.json or a folder that multiple of those prior folders
+```
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  --mount "type=bind,source=$PWD/results,target=/results" \
+  --entrypoint python \
+  gpsfuzzer-sitl:local \
+  /opt/gpsfuzzer/scripts/summarize_fuzz_results.py \
+  /results/feedback-guided-runs \
+  /results/random-mutation-runs \
+  --output /results/campaign-comparison-ekf.txt \
+  --top 10
+```
+  - You can provide 1 result folder for a summary of the results or 2 folders when you want a comparison, in this case we have: feedback-guided-runs and random-mutation-runs
+    - These are not folders of individual runs but ones that contain a campaign.json or a folder that multiple of those prior folders (a folder that contains multiple campaigns)
   - --output: where you want the summary output file to be stored
   - --top: provides the top X best runs along with a summary of thier configuration, misison, mission termination reason, run classification, and maximum route deviation
   - --deviation-threshold-m: used to count the number of runs that were strictly greater than a threshold specified (can be passed multiple times in the same command)
