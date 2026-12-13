@@ -137,13 +137,13 @@ docker run --rm \
 --mount "type=bind,source=$PWD/waypoints.txt,target=/inputs/waypoints.txt,readonly" \
 --mount "type=bind,source=$PWD/results,target=_______________,readonly" \
 gpsfuzzer-sitl:local \
---replay-record results/CAMPAIGN_FOLDER/runs/A_RUN_FOLDER/experiment.json \
+--replay-record /results/CAMPAIGN_FOLDER/runs/A_RUN_FOLDER/experiment.json \
 --ardupilot /opt/ardupilot \
 --results /results \
 --map --console
 ```
 
-- The mount for results (the last mount): change the "target" to your own absolute path
+- The mount for results (the last mount): change the "target" to your own absolute path to the results folder
 - In the --replay-record option argument, replace each CAPSLOCKED part with the actual folder name
 - --results: specifies the location to save the new replay run record and its logs
 
