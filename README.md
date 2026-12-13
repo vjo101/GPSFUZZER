@@ -53,7 +53,6 @@ when running with no GUI, these lines are not needed:
 | --location LAT,LON,ALT,HEADING | Sets the SITL starting location and heading. |
 | --baseline | Run with GPS mutation disabled. |
 | --feedback-guided | Enables feedback-guided fuzzing behavior. |
-
 | --replay-record REPLAY_RECORD | replay one saved run's attack inputs and mission artifact. |
 | --replay-review | keep the replay map open after completion and retain its full track (requires --replay-record --map) |
 |  --iterations ITERATIONS | number of independent SITL experiments to run in this campaign |
