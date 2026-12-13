@@ -28,7 +28,7 @@ gpsfuzzer-sitl:local \
 /configs/sitl-random-mutation.json \
 --until-stopped \
 --ardupilot /opt/ardupilot \
---results /results \
+--results /results/random-mutation-runs \
 --map --console \
 --mission /inputs/waypoints.txt
 ```
@@ -73,16 +73,90 @@ when running with no GUI, these lines are not needed:
                         stop refreshing the shared-memory command after N
                         seconds; for fault testing
 
+### Config Files
+The 2 config files that are used are the sitl-feedback-validation.json and sitl-random-mutation.json each for thier respective fuzzing runs
+- seed: We use the date of the current day: YYYYMMDD
+- duration_s: The maximum time that a run can take, if that threshold is met then the run is canceled immediatly and will be marked incomplete
+- simulation_speedup: Speeds up the mission run
+- drift
+  - start_delay_s: the onset time range that determines when the GPS spoofing activates
+  - horizontal_speed_mps: the range of which the speed of the GPS spoof will be 
+  - bearing_deg: the direction in which the GPS spoofing is directed
+  - mode
+    - coherent: GPS position and the horizontal_speed_mps have the same drift vector
+    - position-only: Only the GPS position is spoofed for drift
+- Mission_mutation
+  - waypoint_count: the range of the number of waypoints a mission can have
+  - leg_distance_m: the range of the distance between each waypoint
+  - bearing_deg: the range of which the waypoint leg is facing
+  - altitude_m: the range of altitutde (currently the fuzzer only supports a fixed altitude)
+- feedback (**for feedback guided fuzzing only**)
+  - max_attempts_per_bearing: the number of times the fuzzer will run the GPS spoofing on the same spoofing direction where the mission is kept the same while the speed and onset timing are changed per attempt
 
-TODO: 
-[x] explain what causes the gui to pop up
-[ ] explain each command argument
-[ ] explain config files
-[ ] explain waypoints file
-[ ] explain each folder
-[ ] explain how to analyze results using scripts and rerun runs
+### Waypoints file
+The waypoints file is a basic mission template that can be run individually (--no-mission-mutation), or for fuzzing where the mission mutation uses it to make a seeded route for each iteration.
+- Only the home and takeoff portions of the file are used when mission mutation works on it
 
-## Directory structure
+# Run analysis
+
+## Analysis of results
+There are two ways to analyze the results:
+- Manually going to folder with the results of that fuzzing run
+- Using the summarize_fuzz_results.py in the scripts folder
+
+### Manual checking
+In each campaign folder there will be the following:
+- campaign.json: provides a full overview of all the runs in one file
+  - Also includes the details for the best run out of all the runs from that campaign
+  - Things to look for:
+    - status: determines if the mission ended successfuly, failed, or was incomplete
+    - termination_reason: the reason why the mission ended
+    - effective_drift: provides specific configuration values used for that run like speed, bearing, etc.
+    - rank:
+      - category: what the mission was clasified as like route_deviation for example
+      - maximum_route_deviation_m: gives the maximum route deviation in meters
+- runs folder: contains each individual fuzzing iteration completed, in each individual iteration there is a experiment.json file that contains the same things to look for as with campaign.json
+  - Mission classification, termination reason, and status can be found in the "outcome" section
+  - The onset timing, speed, etc can be found in the "effective_drift" section
+  - The maximum deviation is stated by "maximum_deviation_m"
+
+### Summarize fuzz results
+```python scripts/summarize_fuzz_results.py   results/feedback-guided-runs results/random-mutation-runs   --output results/campaign-comparison-ekf.txt   --top 10```
+  - You can provide 1 result folder for a summary of the results or 2 folders when you want a comparison 
+    - These are not folders of individual runs but ones that contain a campaign.json or a folder that multiple of those prior folders
+  - --output: where you want the summary output file to be stored
+  - --top: provides the top X best runs along with a summary of thier configuration, misison, mission termination reason, run classification, and maximum route deviation
+  - --deviation-threshold-m: used to count the number of runs that were strictly greater than a threshold specified (can be passed multiple times in the same command)
+    - They do include EKF failsafes as well
+
+## Rerunning previous runs
+Our codebase provides the ability to rerun a saved experiment record using the --replay-record mentioned previously in the explanation about each argument.
+
+To run this do:
+
+```
+docker run --rm \
+--user "$(id -u):$(id -g)" \
+--env DISPLAY \
+--env XAUTHORITY=/tmp/.Xauthority \
+--mount type=bind,source=/tmp/.X11-unix,target=/tmp/.X11-unix \
+--mount "type=bind,source=${XAUTHORITY:-$HOME/.Xauthority},target=/tmp/.Xauthority,readonly" \
+--mount "type=bind,source=$PWD/results,target=/results" \
+--mount "type=bind,source=$PWD/configs,target=/configs,readonly" \
+--mount "type=bind,source=$PWD/waypoints.txt,target=/inputs/waypoints.txt,readonly" \
+--mount "type=bind,source=$PWD/results,target=_______________,readonly" \
+gpsfuzzer-sitl:local \
+--replay-record results/CAMPAIGN_FOLDER/runs/A_RUN_FOLDER/experiment.json \
+--ardupilot /opt/ardupilot \
+--results /results \
+--map --console
+```
+
+- The mount for results (the last mount): change the "target" to your own absolute path
+- In the --replay-record option argument, replace each CAPSLOCKED part with the actual folder name
+- --results: specifies the location to save the new replay run record and its logs
+
+# Directory structure
 GPSFUZZER/
 ├── gpsfuzzer/                     # Main Python application package
 │   ├── __init__.py                # Package initialization
