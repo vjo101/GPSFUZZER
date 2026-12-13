@@ -25,7 +25,10 @@ Compare feedback-guided and random-mutation folders with:
 The command accepts exactly one or two existing run folders. `--output` is
 required. `--top N` controls the number of results in each best-results list and defaults to
 10; N must be a positive integer. `--deviation-threshold-m METRES` is
-repeatable; each value must be finite and non-negative. The report contains campaign status and
+repeatable; each value must be finite and non-negative. By default, threshold
+counts include EKF-failsafe runs. Add `--exclude-ekf-failsafes` to count only
+runs without an EKF failsafe. This option affects threshold counts only;
+outcome counts and best-run lists are unchanged. The report contains campaign status and
 attempt counts, mutually exclusive outcome counts, speed statistics, best-run
 details, repeated attack configurations, and warnings for missing or malformed
 records. A one-folder report has no comparison section. With two folders, the
@@ -35,8 +38,9 @@ report keeps their summaries separate and includes comparison metrics.
 
 For each supplied `--deviation-threshold-m METRES` value, each folder summary
 counts all discovered runs whose finite maximum route deviation is strictly
-greater than that threshold. Counts include EKF-failsafe runs and are
-independent of the top-N lists. In a two-folder report, each folder gets its
+greater than that threshold. Counts include EKF-failsafe runs by default; with
+`--exclude-ekf-failsafes`, they include only runs without an EKF failsafe. Counts
+are independent of the top-N lists. In a two-folder report, each folder gets its
 own count for every threshold. Runs whose deviation equals a threshold, or
 whose maximum deviation is unavailable, are not counted. Without the option,
 the report omits these counts.

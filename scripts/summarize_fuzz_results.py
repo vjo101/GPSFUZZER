@@ -511,7 +511,13 @@ def _campaign_rows(campaign: dict[str, Any]) -> list[Any]:
     return rows if isinstance(rows, list) else []
 
 
-def _folder_metrics(data: FolderData, top_n: int, deviation_thresholds_m: list[float] | None = None) -> dict[str, Any]:
+def _folder_metrics(
+    data: FolderData,
+    top_n: int,
+    deviation_thresholds_m: list[float] | None = None,
+    *,
+    exclude_ekf_failsafes: bool = False,
+) -> dict[str, Any]:
     deviation_thresholds_m = deviation_thresholds_m or []
     by_type = _campaign_type_runs(data)
     type_reports: dict[str, dict[str, Any]] = {}
@@ -554,7 +560,9 @@ def _folder_metrics(data: FolderData, top_n: int, deviation_thresholds_m: list[f
         "above_threshold_counts": {
             threshold: sum(
                 1 for run in data.runs
-                if (deviation := _maximum_deviation(run)) is not None and deviation > threshold
+                if (deviation := _maximum_deviation(run)) is not None
+                and deviation > threshold
+                and (not exclude_ekf_failsafes or not _has_ekf_failsafe(run))
             )
             for threshold in deviation_thresholds_m
         },
@@ -565,13 +573,22 @@ def _fmt_metric(value: Any, suffix: str = "") -> str:
     return "N/A" if value is None else f"{value:.3f}{suffix}"
 
 
-def _render_folder(data: FolderData, metrics: dict[str, Any], top_n: int, label: str, deviation_thresholds_m: list[float] | None = None) -> list[str]:
+def _render_folder(
+    data: FolderData,
+    metrics: dict[str, Any],
+    top_n: int,
+    label: str,
+    deviation_thresholds_m: list[float] | None = None,
+    *,
+    exclude_ekf_failsafes: bool = False,
+) -> list[str]:
     deviation_thresholds_m = deviation_thresholds_m or []
     lines = [f"## {label}: {data.root}", f"Campaigns: {metrics['campaign_count']} | Recorded attempts: {metrics['attempts']}"]
     for threshold in deviation_thresholds_m:
         lines.append(
             f"Runs above {threshold:g} m maximum route deviation "
-            f"(including EKF-failsafe runs): {metrics['above_threshold_counts'][threshold]}"
+            f"({'excluding' if exclude_ekf_failsafes else 'including'} EKF-failsafe runs): "
+            f"{metrics['above_threshold_counts'][threshold]}"
         )
     for item in data.campaigns:
         campaign = item["data"]
@@ -648,6 +665,8 @@ def build_report(
     folders: Iterable[Path],
     top_n: int = 10,
     deviation_threshold_m: float | Iterable[float] | None = None,
+    *,
+    exclude_ekf_failsafes: bool = False,
 ) -> str:
     """Build a complete text report for one folder or a pair of folders."""
     folder_list = list(folders)
@@ -665,14 +684,27 @@ def build_report(
         raise ValueError("deviation thresholds must be finite, non-negative numbers")
     thresholds = list(dict.fromkeys(thresholds))
     data = [_load_folder(folder) for folder in folder_list]
-    metrics = [_folder_metrics(item, top_n, thresholds) for item in data]
+    metrics = [
+        _folder_metrics(
+            item, top_n, thresholds,
+            exclude_ekf_failsafes=exclude_ekf_failsafes,
+        )
+        for item in data
+    ]
     lines = ["GPSFuzzer Results Summary", f"Top N: {top_n}"]
     if thresholds:
         rendered_thresholds = ", ".join(f"{threshold:g}" for threshold in thresholds)
-        lines.append(f"Maximum-deviation thresholds: {rendered_thresholds} m (strictly above; includes EKF-failsafe runs)")
+        ekf_scope = "excluding" if exclude_ekf_failsafes else "including"
+        lines.append(
+            f"Maximum-deviation thresholds: {rendered_thresholds} m "
+            f"(strictly above; {ekf_scope} EKF-failsafe runs)"
+        )
     lines.append("")
     for index, (item, item_metrics) in enumerate(zip(data, metrics), start=1):
-        lines.extend(_render_folder(item, item_metrics, top_n, f"Folder {index}", thresholds))
+        lines.extend(_render_folder(
+            item, item_metrics, top_n, f"Folder {index}", thresholds,
+            exclude_ekf_failsafes=exclude_ekf_failsafes,
+        ))
         lines.append("")
     if len(data) == 2:
         lines.extend(_render_comparison(data[0], metrics[0], data[1], metrics[1]))
@@ -692,6 +724,10 @@ def _argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--deviation-threshold-m", type=float, action="append", default=None, metavar="METRES",
         help="also count runs whose maximum route deviation is strictly above this threshold (EKF failsafes included)",
+    )
+    parser.add_argument(
+        "--exclude-ekf-failsafes", action="store_true",
+        help="exclude EKF-failsafe runs from --deviation-threshold-m counts",
     )
     return parser
 
@@ -721,7 +757,10 @@ def main(argv: list[str] | None = None) -> int:
     if output in source_paths:
         parser.error("output path must not replace a campaign.json or experiment.json input")
     try:
-        report = build_report(folders, args.top, thresholds)
+        report = build_report(
+            folders, args.top, thresholds,
+            exclude_ekf_failsafes=args.exclude_ekf_failsafes,
+        )
         output.parent.mkdir(parents=True, exist_ok=True)
         temporary_path: Path | None = None
         try:
