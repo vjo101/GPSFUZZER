@@ -157,6 +157,7 @@ gpsfuzzer-sitl:local \
 - --results: specifies the location to save the new replay run record and its logs
 
 # Directory structure
+```
 GPSFUZZER/
 ├── gpsfuzzer/                     # Main Python application package
 │   ├── __init__.py                # Package initialization
@@ -187,3 +188,4 @@ GPSFUZZER/
 ├── AGENTS.md                      # Repository-specific development instructions
 ├── requirements.txt               # Python dependencies
 ├── waypoints.txt                  # Mission used as an input for mission mutation
+```
