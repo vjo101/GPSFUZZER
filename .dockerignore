@@ -1,0 +1,8 @@
+.venv
+results
+logs
+__pycache__
+*.py[cod]
+.agents
+.aws
+.codex
