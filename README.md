@@ -160,7 +160,8 @@ gpsfuzzer-sitl:local \
 --map --console
 ```
 
-- The mount for results (the last mount): change the "target" to your own absolute path to the results folder
+- The mount for results (the last mount): change the "target" to your own absolute path to the results folder (ex: /home/<user>/GPSFUZZER/results)
+  - this is to allow the script to find the mission since that uses the absolute path
 - In the --replay-record option argument, replace each CAPSLOCKED part with the actual folder name
 - --results: specifies the location to save the new replay run record and its logs
 
