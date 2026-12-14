@@ -20,6 +20,78 @@ class ReplayInputs:
     mission_generation: dict
 
 
+def _campaign_root(record_path: Path) -> Path | None:
+    """Return the nearest campaign directory containing the replay record."""
+    for parent in (record_path.parent, *record_path.parent.parents):
+        if (parent / "campaign.json").is_file():
+            return parent
+    return None
+
+
+def _matches_digest(path: Path, expected_digest: str) -> bool:
+    return hashlib.sha256(path.read_bytes()).hexdigest() == expected_digest
+
+
+def _replay_mission_path(
+    source: Path,
+    mission: dict,
+    generation: dict,
+    expected_digest: str,
+) -> Path:
+    """Resolve the preserved mission, preferring its campaign-relative path."""
+    relative_value = generation.get("path")
+    campaign = _campaign_root(source)
+    relative_candidate: Path | None = None
+
+    if isinstance(relative_value, str) and relative_value:
+        relative_path = Path(relative_value)
+        if not relative_path.is_absolute():
+            if campaign is not None:
+                relative_candidate = (campaign / relative_path).resolve()
+                try:
+                    relative_candidate.relative_to(campaign.resolve())
+                except ValueError as exc:
+                    raise ValueError(
+                        "replay mission path escapes its campaign directory: "
+                        f"{relative_value}"
+                    ) from exc
+                if relative_candidate.is_file():
+                    if not _matches_digest(relative_candidate, expected_digest):
+                        actual_digest = hashlib.sha256(
+                            relative_candidate.read_bytes()
+                        ).hexdigest()
+                        raise ValueError(
+                            "replay mission digest mismatch: "
+                            f"expected {expected_digest}, got {actual_digest}"
+                        )
+                    return relative_candidate
+
+    # Older records may not include a campaign-relative artifact path, or the
+    # campaign may have been copied without its missions directory. Preserve
+    # replay on the original machine when the recorded absolute path is usable.
+    absolute_value = mission.get("path")
+    if isinstance(absolute_value, str) and absolute_value:
+        absolute_candidate = Path(absolute_value).expanduser().resolve()
+        if absolute_candidate.is_file():
+            if not _matches_digest(absolute_candidate, expected_digest):
+                actual_digest = hashlib.sha256(absolute_candidate.read_bytes()).hexdigest()
+                raise ValueError(
+                    "replay mission digest mismatch: "
+                    f"expected {expected_digest}, got {actual_digest}"
+                )
+            return absolute_candidate
+
+    if relative_candidate is not None:
+        raise ValueError(
+            "replay mission artifact is missing: "
+            f"{relative_candidate} (restore the campaign's missions artifact)"
+        )
+    raise ValueError(
+        "replay mission artifact is unavailable: no campaign-relative artifact "
+        "could be resolved and the recorded absolute mission path is missing"
+    )
+
+
 def load_replay_inputs(record_path: str | Path) -> ReplayInputs:
     """Load inputs from a run record and validate its preserved mission file."""
     source = Path(record_path).resolve()
@@ -39,7 +111,6 @@ def load_replay_inputs(record_path: str | Path) -> ReplayInputs:
         seed = record["seed"]
         duration_s = configuration["duration_s"]
         speedup = configuration["simulation_speedup"]
-        mission_path = Path(mission["path"]).resolve()
         frame = sitl["frame"]
         location = sitl.get("custom_location")
         delay = effective["start_delay_s"]
@@ -52,13 +123,7 @@ def load_replay_inputs(record_path: str | Path) -> ReplayInputs:
 
     if not isinstance(generation, dict) or not isinstance(expected_digest, str):
         raise ValueError("replay record has no valid generated-mission digest")
-    if not mission_path.is_file():
-        raise ValueError(f"replay mission artifact is missing: {mission_path}")
-    actual_digest = hashlib.sha256(mission_path.read_bytes()).hexdigest()
-    if actual_digest != expected_digest:
-        raise ValueError(
-            f"replay mission digest mismatch: expected {expected_digest}, got {actual_digest}"
-        )
+    mission_path = _replay_mission_path(source, mission, generation, expected_digest)
     if velocity_mode != DriftMode.COHERENT.value:
         raise ValueError("replay currently supports coherent drift records only")
     if not isinstance(frame, str) or not frame:
