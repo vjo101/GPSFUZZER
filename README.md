@@ -152,7 +152,6 @@ docker run --rm \
 --mount "type=bind,source=$PWD/results,target=/results" \
 --mount "type=bind,source=$PWD/configs,target=/configs,readonly" \
 --mount "type=bind,source=$PWD/waypoints.txt,target=/inputs/waypoints.txt,readonly" \
---mount "type=bind,source=$PWD/results,target=_______________,readonly" \
 gpsfuzzer-sitl:local \
 --replay-record /results/CAMPAIGN_FOLDER/runs/A_RUN_FOLDER/experiment.json \
 --ardupilot /opt/ardupilot \
@@ -160,9 +159,7 @@ gpsfuzzer-sitl:local \
 --map --console
 ```
 
-- The mount for results (the last mount): change the "target" to your own absolute path to the results folder (ex: /home/<user>/GPSFUZZER/results)
-  - this is to allow the script to find the mission since that uses the absolute path
-- In the --replay-record option argument, replace each CAPSLOCKED part with the actual folder name
+- In the --replay-record option argument, replace each CAPSLOCKED part with the actual folder name (for example: /results/random-mutation-runs/20261129T042129.891543Z/runs/20261129T042129.892762Z/experiment.json)
 - --results: specifies the location to save the new replay run record and its logs
 
 # Directory structure
